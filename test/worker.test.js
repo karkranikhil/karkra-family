@@ -39,11 +39,19 @@ test("invite-only access, import, audit, approval and revocation",async()=>{
  const read=await mf.dispatchFetch("https://archive.test/api/archives/"+uploaded.id,{headers:{Cookie:member.cookie}});assert.equal(read.status,200);assert.equal(await read.text(),"%PDF-1.4 Test");
 
  assert.equal((await request("/admin/audit",undefined,member.cookie)).status,403);
- const proposal=await request("/proposals",{action:"add",person:{name:"Test Grandchild",parent:"child"},contributor:"Imposter",reason:"Test source"},member.cookie);
+ const proposal=await request("/proposals",{action:"add",person:{name:"Test Grandchild",parent:"child",phone:"+61 400 000 000",address:"Test address"},contributor:"Imposter",reason:"Test source"},member.cookie);
  assert.equal(proposal.status,201,JSON.stringify(proposal.body));
  const queue=await request("/admin/proposals",undefined,admin.cookie);assert.equal(queue.body[0].contributor,"Test Relative");
  assert.equal((await request("/admin/review",{id:proposal.body.id,decision:"approved",reason:"confirmed test"},admin.cookie)).status,200);
  assert.equal((await request("/tree",undefined,member.cookie)).body.length,3);
+ const memberView=(await request("/tree",undefined,member.cookie)).body,adminView=(await request("/tree",undefined,admin.cookie)).body;
+ assert.ok(memberView.every(p=>!("phone" in p)&&!("address" in p)));
+ const contact=adminView.find(p=>p.name==="Test Grandchild");assert.equal(contact.phone,"+61 400 000 000");assert.equal(contact.address,"Test address");
+ assert.equal(adminView.find(p=>p.id==="root").phone,"");assert.equal(adminView.find(p=>p.id==="root").address,"");
+ const edit=await request("/proposals",{action:"edit",person:{...memberView.find(p=>p.id===contact.id),name:"Test Grandchild Updated"},reason:"Spelling correction"},member.cookie);assert.equal(edit.status,201);
+ assert.equal((await request("/admin/review",{id:edit.body.id,decision:"approved",reason:"confirmed spelling"},admin.cookie)).status,200);
+ const edited=(await request("/tree",undefined,admin.cookie)).body.find(p=>p.id===contact.id);assert.equal(edited.phone,contact.phone);assert.equal(edited.address,contact.address);
+
  assert.ok((await request("/admin/audit",undefined,admin.cookie)).body.some(a=>a.action==="approved"));
  assert.equal((await request("/admin/invitations/revoke",{id:inv.body.id},admin.cookie)).status,200);
  assert.equal((await request("/tree",undefined,member.cookie)).status,401);

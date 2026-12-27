@@ -68,11 +68,11 @@ async function handle(req,env){
   const result=await db.batch(ops);if(!result[0].meta.changes)return fail("Passphrase was changed concurrently. Sign in again.",409);
   return response({ok:true},200,{"Set-Cookie":cookie(token,user.role)})
  }
- if(p==="/api/tree"&&m==="GET")return response(await rows(db));
+ if(p==="/api/tree"&&m==="GET"){const people=await rows(db);return response(people.map(({phone,address,...record})=>admin?{...record,phone:phone||"",address:address||""}:record))}
  if(p==="/api/proposals"&&m==="POST"){
   if(!await rate(req,db,"proposal",20))return fail("Too many submissions. Try later.",429);
   const b=await safeJson(req),people=await rows(db),id=b.action==="edit"?text(b.person?.id,80):"person-"+crypto.randomUUID(),old=people.find(x=>x.id===id)||null;
-  if(b.action==="edit"&&!old)return fail("Record not found.",404);const candidate=cleanPerson({...b.person,status:old?.status||"draft"},id),author=auth.name,email=auth.email,reason=text(b.reason,2000);
+  if(b.action==="edit"&&!old)return fail("Record not found.",404);const input={...b.person};if(!admin&&old){if(!text(input.phone,50))input.phone=old.phone||"";if(!text(input.address,400))input.address=old.address||""}const candidate=cleanPerson({...input,status:old?.status||"draft"},id),author=auth.name,email=auth.email,reason=text(b.reason,2000);
   if(!author||!reason)return fail("Your name, email and a reason are required.");
   validateTree([...people.filter(x=>x.id!==id),candidate]);const pid=crypto.randomUUID(),date=now(),before=old?JSON.stringify(old):null,after=JSON.stringify(candidate);
   await db.batch([statement(db,"INSERT INTO proposals(id,person_id,action,before_json,after_json,contributor,email,reason,submitted_at) VALUES(?,?,?,?,?,?,?,?,?)",pid,id,old?"edit":"add",before,after,author,email,reason,date),audit(db,{action:"submitted",actor:author,person:id,proposal:pid,before,after,reason,date})]);return response({id:pid,status:"pending"},201)
