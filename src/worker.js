@@ -16,7 +16,7 @@ const settings=db=>one(db,"SELECT * FROM archive_settings WHERE id=1");
 const statement=(db,sql,...args)=>db.prepare(sql).bind(...args);
 const audit=(db,{id=crypto.randomUUID(),action,actor,person=null,proposal=null,before=null,after=null,reason="",date=now()})=>statement(db,"INSERT INTO audit_log(id,action,actor,person_id,proposal_id,before_json,after_json,reason,created_at) VALUES(?,?,?,?,?,?,?,?,?)",id,action,actor,person,proposal,before,after,reason,date);
 async function session(req,db){const t=(req.headers.get("Cookie")||"").match(/(?:^|;\s*)__Host-karkra=([a-f0-9]{64})(?:;|$)/)?.[1];if(!t)return null;const h=await digest(t);return one(db,"SELECT s.role,s.token_hash,s.user_id,u.name,u.email FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires>? AND u.revoked_at IS NULL",h,Date.now())}
-async function issue(db,user){const t=rand(),role=user.role;await db.batch([statement(db,"DELETE FROM sessions WHERE expires<=?",Date.now()),statement(db,"INSERT INTO sessions(token_hash,role,expires,user_id) VALUES(?,?,?,?)",await digest(t),role,Date.now()+(role==="admin"?28800000:2592000000),user.id)]);return response({role,name:user.name},200,{"Set-Cookie":cookie(t,role)})}
+async function issue(db,user){const t=rand(),role=user.role;const result=await db.batch([statement(db,"DELETE FROM sessions WHERE expires<=?",Date.now()),statement(db,"INSERT INTO sessions(token_hash,role,expires,user_id) SELECT ?,?,?,id FROM users WHERE id=? AND revoked_at IS NULL AND (? IS NULL OR password_hash=?)",await digest(t),role,Date.now()+(role==="admin"?28800000:2592000000),user.id,user.password_hash??null,user.password_hash??null)]);if(!result[1].meta.changes)return fail("Credentials changed. Sign in again.",401);return response({role,name:user.name},200,{"Set-Cookie":cookie(t,role)})}
 async function rate(req,db,key,limit=8){const nowWindow=Math.floor(Date.now()/900000),ip=await digest(req.headers.get("CF-Connecting-IP")||"local"),ids=[key+":"+ip,key+":global"];let count=0;for(const id of ids){const r=await statement(db,"INSERT INTO rate_limits(key,window,count) VALUES(?,?,1) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN window=excluded.window THEN count+1 ELSE 1 END,window=excluded.window RETURNING count",id,nowWindow).first();if(r.count>(id.endsWith(":global")?limit*12:limit))count++}return count===0}
 const safeJson=async req=>{if(Number(req.headers.get("Content-Length")||0)>2_000_000)throw Error("Request too large");return req.json()};
 async function handle(req,env){
@@ -55,6 +55,19 @@ async function handle(req,env){
  const auth=await session(req,db);if(!auth)return fail("Family access required.",401);
  const admin=auth.role==="admin",s=await settings(db);
  if(p==="/api/logout"&&m==="POST"){await statement(db,"DELETE FROM sessions WHERE token_hash=?",auth.token_hash).run();return response({ok:true},200,{"Set-Cookie":"__Host-karkra=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"})}
+ if(p==="/api/account/passphrase"&&m==="POST"){
+  if(!await rate(req,db,"password-change",5))return fail("Too many attempts. Try again in 15 minutes.",429);
+  const b=await safeJson(req),old=b.current,newPassword=b.next;
+  if(!validPassword(old)||!validPassword(newPassword)||old===newPassword)return fail("Enter your current passphrase and a different new passphrase of at least 16 characters.");
+  const user=await one(db,"SELECT * FROM users WHERE id=? AND revoked_at IS NULL",auth.user_id);
+  if(!user||!equal(await hash(old,user.password_salt),user.password_hash))return fail("Current passphrase is incorrect.",403);
+  const salt=rand(),pw=await hash(newPassword,salt),date=now(),token=rand(),tokenHash=await digest(token),duration=admin?28800000:2592000000;
+  const ops=[statement(db,"UPDATE users SET password_hash=?,password_salt=? WHERE id=? AND password_hash=? AND revoked_at IS NULL",pw,salt,user.id,user.password_hash)];
+  if(admin)ops.push(statement(db,"UPDATE archive_settings SET admin_hash=?,admin_salt=? WHERE id=1 AND EXISTS(SELECT 1 FROM users WHERE id=? AND password_hash=?)",pw,salt,user.id,pw));
+  ops.push(statement(db,"DELETE FROM sessions WHERE user_id=? AND EXISTS(SELECT 1 FROM users WHERE id=? AND password_hash=?)",user.id,user.id,pw),statement(db,"INSERT INTO sessions(token_hash,role,expires,user_id) SELECT ?,?,?,id FROM users WHERE id=? AND password_hash=? AND revoked_at IS NULL",tokenHash,user.role,Date.now()+duration,user.id,pw),statement(db,"INSERT INTO audit_log(id,action,actor,reason,created_at) SELECT ?,'passphrase_changed',name,'Passphrase rotated; previous sessions revoked',? FROM users WHERE id=? AND password_hash=?",crypto.randomUUID(),date,user.id,pw));
+  const result=await db.batch(ops);if(!result[0].meta.changes)return fail("Passphrase was changed concurrently. Sign in again.",409);
+  return response({ok:true},200,{"Set-Cookie":cookie(token,user.role)})
+ }
  if(p==="/api/tree"&&m==="GET")return response(await rows(db));
  if(p==="/api/proposals"&&m==="POST"){
   if(!await rate(req,db,"proposal",20))return fail("Too many submissions. Try later.",429);

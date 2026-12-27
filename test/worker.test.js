@@ -11,8 +11,16 @@ test("invite-only access, import, audit, approval and revocation",async()=>{
  assert.equal((await request("/tree")).status,401);
  assert.equal((await request("/archives")).status,401);
  assert.equal((await request("/setup",{bootstrap:"wrong"})).status,403);
- const admin=await request("/setup",{bootstrap:"local-test-only-key",name:"Test Owner",email:"owner@example.test",admin:"test-private-passphrase-123"});
+ let admin=await request("/setup",{bootstrap:"local-test-only-key",name:"Test Owner",email:"owner@example.test",admin:"test-private-passphrase-123"});
  assert.equal(admin.status,200,JSON.stringify(admin.body));
+ const oldCookie=admin.cookie;
+ assert.equal((await request("/account/passphrase",{current:"wrong-passphrase-123",next:"new-test-private-passphrase-123"},oldCookie)).status,403);
+ admin=await request("/account/passphrase",{current:"test-private-passphrase-123",next:"new-test-private-passphrase-123"},oldCookie);
+ assert.equal(admin.status,200,JSON.stringify(admin.body));
+ assert.equal((await request("/tree",undefined,oldCookie)).status,401);
+ assert.equal((await request("/login",{email:"owner@example.test",code:"test-private-passphrase-123"})).status,401);
+ assert.equal((await request("/login",{email:"owner@example.test",code:"new-test-private-passphrase-123"})).status,200);
+
  assert.equal((await request("/admin/import",[{id:"root",name:"Test Root",parent:null},{id:"child",name:"Test Child",parent:"root"}],admin.cookie)).status,200);
  const inv=await request("/admin/invitations",{name:"Test Relative",email:"relative@example.test"},admin.cookie);assert.equal(inv.status,201);
  assert.equal((await request("/invite/accept",{token:inv.body.token,email:"wrong@example.test",code:"test-invite-passphrase-123"})).status,403);
