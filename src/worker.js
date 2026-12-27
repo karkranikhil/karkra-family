@@ -77,8 +77,9 @@ async function handle(req,env){
   validateTree([...people.filter(x=>x.id!==id),candidate]);const pid=crypto.randomUUID(),date=now(),before=old?JSON.stringify(old):null,after=JSON.stringify(candidate);
   await db.batch([statement(db,"INSERT INTO proposals(id,person_id,action,before_json,after_json,contributor,email,reason,submitted_at) VALUES(?,?,?,?,?,?,?,?,?)",pid,id,old?"edit":"add",before,after,author,email,reason,date),audit(db,{action:"submitted",actor:author,person:id,proposal:pid,before,after,reason,date})]);return response({id:pid,status:"pending"},201)
  }
+ if(p==="/api/history"&&m==="GET")return response(JSON.parse(s.history_json||"[]"));
  if(p==="/api/archives"&&m==="GET")return response(await all(db,"SELECT id,name,mime,size,uploaded_at FROM archive_files ORDER BY uploaded_at"));
- if(p.startsWith("/api/archives/")&&m==="GET"){const f=await one(db,"SELECT * FROM archive_files WHERE id=?",p.split("/").pop());if(!f)return fail("Document not found.",404);return new Response(new Uint8Array(f.content),{headers:{"Content-Type":f.mime,"Content-Disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(f.name),"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex, nofollow"}})}
+ if(p.startsWith("/api/archives/")&&m==="GET"){const f=await one(db,"SELECT * FROM archive_files WHERE id=?",p.split("/").pop());if(!f)return fail("Document not found.",404);return new Response(new Uint8Array(f.content),{headers:{"Content-Type":f.mime,"Content-Disposition":(u.searchParams.get("download")==="1"?"attachment":"inline")+"; filename*=UTF-8''"+encodeURIComponent(f.name),"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","X-Robots-Tag":"noindex, nofollow"}})}
  if(!admin)return fail("Administrator access required.",403);
  if(p==="/api/admin/proposals"&&m==="GET")return response(await all(db,"SELECT * FROM proposals ORDER BY CASE status WHEN 'pending' THEN 0 ELSE 1 END, submitted_at DESC LIMIT 500"));
  if(p==="/api/admin/audit"&&m==="GET")return response(await all(db,"SELECT * FROM audit_log ORDER BY created_at DESC LIMIT 500"));
@@ -113,7 +114,24 @@ async function handle(req,env){
   // Guard against a concurrent import, plus keep the audit transaction atomic.
   await db.batch([statement(db,"INSERT INTO persons(id,record,revision,updated_at) SELECT json_extract(value,'$.id'),json(value),1,? FROM json_each(?)",date,data),audit(db,{action:"archive_import",actor:s.admin_name,reason:"Imported "+imported.length+" initial records",date}),statement(db,"UPDATE archive_settings SET revision=revision+1 WHERE id=1")]);return response({count:imported.length})
  }
- if(p==="/api/admin/file"&&m==="POST"){const name=text(req.headers.get("X-File-Name"),200),mime=req.headers.get("Content-Type"),size=Number(req.headers.get("Content-Length")||0);if(!name||mime!=="application/pdf"||size>1_500_000)return fail("Upload a PDF up to 1.5 MB.");const blob=await req.arrayBuffer();if(blob.byteLength>1_500_000||new TextDecoder().decode(blob.slice(0,5))!=="%PDF-")return fail("Invalid PDF or file too large.");const id=crypto.randomUUID(),date=now();await db.batch([statement(db,"INSERT INTO archive_files VALUES(?,?,?,?,?,?)",id,name,mime,blob,blob.byteLength,date),audit(db,{action:"source_uploaded",actor:s.admin_name,reason:name,date})]);return response({id},201)}
+ if(p==="/api/admin/history"&&m==="POST"){
+  const b=await safeJson(req);if(!Array.isArray(b)||b.length>20)return fail("History must contain up to 20 sections.");
+  const sections=b.map(x=>({title:text(x.title,140),period:text(x.period,80),body:text(x.body,4000),source:text(x.source,200)}));
+  if(sections.some(x=>!x.title||!x.body))return fail("Each history section needs a title and text.");
+  const before=s.history_json||"[]",after=JSON.stringify(sections);
+  if(before!==after)await db.batch([statement(db,"UPDATE archive_settings SET history_json=? WHERE id=1",after),audit(db,{action:"history_updated",actor:auth.name,before,after,reason:"Updated family history narrative"})]);
+  return response({count:sections.length});
+ }
+ if(p==="/api/admin/file"&&m==="POST"){
+  const name=text(req.headers.get("X-File-Name"),200),mime=req.headers.get("Content-Type"),size=Number(req.headers.get("Content-Length")||0);
+  if(!name||!["application/pdf","image/webp","image/jpeg","image/png"].includes(mime)||size>1_500_000)return fail("Upload a PDF or original image up to 1.5 MB.");
+  const blob=await req.arrayBuffer(),bytes=new Uint8Array(blob),head=new TextDecoder().decode(bytes.slice(0,12));
+  const valid=mime==="application/pdf"?head.startsWith("%PDF-"):mime==="image/webp"?head.startsWith("RIFF")&&head.slice(8,12)==="WEBP":mime==="image/jpeg"?bytes[0]===255&&bytes[1]===216&&bytes[2]===255:bytes[0]===137&&head.slice(1,4)==="PNG";
+  if(!valid||blob.byteLength>1_500_000)return fail("Invalid original document or file too large.");
+  const same=await one(db,"SELECT id FROM archive_files WHERE name=? AND mime=? AND size=? AND content=?",name,mime,blob.byteLength,blob);
+  if(same)return response({id:same.id,duplicate:true});
+  const id=crypto.randomUUID(),date=now();await db.batch([statement(db,"INSERT INTO archive_files VALUES(?,?,?,?,?,?)",id,name,mime,blob,blob.byteLength,date),audit(db,{action:"source_uploaded",actor:auth.name,reason:name,date})]);return response({id},201)
+ }
  return fail("Not found.",404)
 }
 export default {async fetch(req,env){try{return await handle(req,env)}catch(e){console.error("Archive operation failed",e?.message);return fail(e instanceof Error&&/^(Invalid|Name is|Unknown linked|Relationship creates|Duplicate person)/.test(e.message)?e.message:"Unable to complete this request. Please try again.",400)}}};

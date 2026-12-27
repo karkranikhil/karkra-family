@@ -24,3 +24,18 @@
 .graph-exit{white-space:nowrap;flex-shrink:0}
 .graph-fullscreen .zoom{bottom:max(16px,env(safe-area-inset-bottom));right:max(16px,env(safe-area-inset-right))}
 @media(max-width:700px){.graph-full-header{gap:9px;padding-left:10px;padding-right:10px;flex-wrap:wrap}.graph-full-title{order:0;font-size:14px;flex:1}.graph-full-title span{display:none}.graph-exit{order:1;font-size:12px;min-height:40px}.graph-full-search{order:2;flex:0 0 100%;max-width:none}.graph-expand{top:9px;right:9px;font-size:12px}.graph-fullscreen .graph-help{display:none}}
+
+.history-timeline{max-width:1000px;display:grid;gap:17px}
+.history-entry{padding:26px 30px;border-left:4px solid #8ba78f}
+.history-period{font-size:12px;font-weight:700;letter-spacing:.065em;text-transform:uppercase;color:#63816a;margin-bottom:8px}
+.history-entry h2{font-family:Georgia,serif;font-size:25px;margin:0 0 12px}
+.history-entry p{white-space:pre-line;color:var(--muted);line-height:1.75;margin:0 0 17px}
+.history-source{display:inline-flex;align-items:center;gap:7px;background:#eff4ed;border:0;padding:8px 11px;border-radius:8px;color:var(--green);text-align:left;font-size:12px}
+.history-editor{grid-column:1/-1}.history-edit-section{padding:16px;border:1px solid var(--line);border-radius:10px;margin:8px 0}
+.history-edit-section .row{margin-bottom:10px}
+.original-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:16px}
+.original-card{overflow:hidden;display:flex;flex-direction:column}
+.original-preview{height:195px;background:#eef3ea;display:flex;align-items:center;justify-content:center;flex-direction:column;color:var(--green);gap:10px;text-decoration:none;overflow:hidden}
+.original-preview img{width:100%;height:100%;object-fit:contain;background:#ece9e2}
+.original-info{padding:17px;display:flex;flex:1;flex-direction:column;gap:9px}.original-info h3{margin:0;font-size:16px;overflow-wrap:anywhere}.original-info small{color:var(--muted)}.original-info .row{margin-top:auto;flex-wrap:wrap;gap:8px}
+@media(max-width:600px){.history-entry{padding:20px 17px}.history-entry h2{font-size:22px}.history-editor .row{flex-wrap:wrap}.original-preview{height:175px}}
