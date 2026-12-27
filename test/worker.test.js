@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {Miniflare} from "miniflare";
+import {Miniflare,convertV4MiniflareOptions} from "miniflare";
 test("invite-only access, import, audit, approval and revocation",async()=>{
- const mf=new Miniflare({modules:true,modulesRules:[{type:"ESModule",include:["**/*.js"]}],scriptPath:"src/worker.js",compatibilityDate:"2026-05-22",d1Databases:{DB:"test-archive"},bindings:{ADMIN_BOOTSTRAP_KEY:"local-test-only-key"}});
+ const mf=new Miniflare(convertV4MiniflareOptions({modules:[{type:"ESModule",path:"src/worker.js"},{type:"ESModule",path:"src/model.js"}],compatibilityDate:"2026-05-22",d1Databases:{DB:"test-archive"},bindings:{ADMIN_BOOTSTRAP_KEY:"local-test-only-key"}}));
  try{
  const db=await mf.getD1Database("DB");
  for(const name of ["0001_init.sql","0002_invites.sql"]){const sql=readFileSync("migrations/"+name,"utf8");await db.batch(sql.split(";").map(x=>x.trim()).filter(Boolean).map(x=>db.prepare(x)))}
