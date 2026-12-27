@@ -1,0 +1,24 @@
+{
+  "name": "karkra-family",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy",
+    "db:local": "wrangler d1 migrations apply karkra-family --local",
+    "db:remote": "wrangler d1 migrations apply karkra-family --remote",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
+    "lucide-react": "1.31.0",
+    "d3-hierarchy": "3.1.2"
+  },
+  "devDependencies": {
+    "vite": "8.0.13",
+    "wrangler": "4.92.0"
+  }
+}

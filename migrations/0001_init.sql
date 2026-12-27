@@ -1,0 +1,11 @@
+PRAGMA foreign_keys=ON;
+CREATE TABLE archive_settings(id INTEGER PRIMARY KEY CHECK(id=1), admin_name TEXT NOT NULL, admin_hash TEXT NOT NULL, admin_salt TEXT NOT NULL, family_hash TEXT NOT NULL, family_salt TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE sessions(token_hash TEXT PRIMARY KEY,role TEXT NOT NULL CHECK(role IN('family','admin')),expires INTEGER NOT NULL);
+CREATE INDEX sessions_expiry ON sessions(expires);
+CREATE TABLE rate_limits(key TEXT PRIMARY KEY,window INTEGER NOT NULL,count INTEGER NOT NULL);
+CREATE TABLE persons(id TEXT PRIMARY KEY,record TEXT NOT NULL,revision INTEGER NOT NULL DEFAULT 1,updated_at TEXT NOT NULL);
+CREATE TABLE proposals(id TEXT PRIMARY KEY,person_id TEXT NOT NULL,action TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN('pending','approved','rejected')),before_json TEXT,after_json TEXT NOT NULL,contributor TEXT NOT NULL,email TEXT NOT NULL,reason TEXT NOT NULL,submitted_at TEXT NOT NULL,reviewer TEXT,review_reason TEXT,reviewed_at TEXT,decision_token TEXT);
+CREATE INDEX proposals_status ON proposals(status,submitted_at);
+CREATE TABLE audit_log(id TEXT PRIMARY KEY,action TEXT NOT NULL,actor TEXT NOT NULL,person_id TEXT,proposal_id TEXT,before_json TEXT,after_json TEXT,reason TEXT NOT NULL,created_at TEXT NOT NULL);
+CREATE INDEX audit_date ON audit_log(created_at);
+CREATE TABLE archive_files(id TEXT PRIMARY KEY,name TEXT NOT NULL,mime TEXT NOT NULL,content BLOB NOT NULL,size INTEGER NOT NULL,uploaded_at TEXT NOT NULL);
